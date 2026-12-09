@@ -32,8 +32,9 @@ OUT_CDW = os.path.join(DWG_DIR, "docking_drawing_modified.cdw")
 OUT_PDF = os.path.join(DWG_DIR, "docking_drawing_modified.pdf")
 OUT_PNG = os.path.join(DWG_DIR, "docking_drawing_modified_preview.png")
 OLD_DXF = os.path.join(DWG_DIR, "docking_drawing_modified.dxf")
-KOMPAS_EXE = r"D:\Ascon\Bin\kStudy.Exe"
-PDF2D_DLL = r"D:\Ascon\Bin\Pdf2d.dll"
+# Путь к КОМПАСу можно задать переменной окружения KOMPAS_EXE (по умолчанию — как у автора).
+KOMPAS_EXE = os.environ.get("KOMPAS_EXE", r"D:\Ascon\Bin\kStudy.Exe")
+PDF2D_DLL = os.path.join(os.path.dirname(KOMPAS_EXE), "Pdf2d.dll")
 
 
 def add_line(dc, x1, y1, x2, y2, style=1, layer_num=0):
@@ -190,15 +191,37 @@ def main():
         # ------------------------------------------------------------------
         # 2. Plan View modifications (CL y_true = 175.8 mm)
         # ------------------------------------------------------------------
-        y_cl_true = 175.8
+        # ДП на виде сверху лежит на y = 169.28 мм (снято с векторного PDF исходного чертежа:
+        # штриховая осевая и клетки варианта I/II на ±2.7…3.0 м = ±5.4…6.0 мм от неё).
+        # Раньше стояло 175.8 — из-за этого все добавленные элементы плана были сдвинуты на +6.5 мм (3.25 м):
+        # клетки «ЛБ» оказывались в 6.25 м от ДП (за бортом), а «ПрБ» — на килевой дорожке.
+        y_cl_true = 169.28
         # Red hatched forbidden zone on Port side (9-11 шп. ЛБ: y = 177.2..186.8)
         add_rect(dc, x_11, y_cl_true + 1.4, x_9 - x_11, 9.6, style=1, layer_num=10)
         add_diag_hatch_lines(dc, x_11, y_cl_true + 1.4, x_9 - x_11, 9.6, step=2.2, style=2, layer_num=10)
         add_text(dc, mod7, x_11 - 5.0, y_cl_true + 12.2, "ВЫРЕЗ №3 (9-11 шп. ЛБ) - клетки не ставить!", height=2.2, color_bgr=0x0000CC, bold=True, layer_num=10)
 
-        # Cross out conflicting starboard block at x ~ 143.5..146.3, y_true ~ 168.8..170.8
-        add_line(dc, 143.53, 168.79, 146.33, 170.79, style=1, layer_num=10)
-        add_line(dc, 143.53, 170.79, 146.33, 168.79, style=1, layer_num=10)
+        def cross_out(x1, y1, x2, y2):
+            add_line(dc, x1, y1, x2, y2, style=1, layer_num=10)
+            add_line(dc, x1, y2, x2, y1, style=1, layer_num=10)
+
+        # Зачеркнуть клетку варианта II на 10.9 шп. (конфликт с вырезом); габарит снят с PDF исходного чертежа
+        cross_out(143.65, 162.28, 146.44, 164.30)
+
+        # Перенос концевых клеток К1 и К4 с крутой обшивки (3.9/4.2 и 15.9/16.3 шп., ординаты до 1045 мм)
+        # на переборки 5 и 13 шп. в район пологого днища. Старые места зачёркнуты.
+        cross_out(221.01, 173.67, 223.79, 175.69)   # вар. I, 3.89 шп.
+        cross_out(84.68, 173.83, 87.47, 175.86)     # вар. I, 16.29 шп.
+        cross_out(217.21, 162.87, 220.00, 164.89)   # вар. II, 4.24 шп.
+        cross_out(88.48, 162.70, 91.26, 164.72)     # вар. II, 15.94 шп.
+
+        def x_frame(fr):  # абсцисса шпангоута на листе: носовой весок 275.23, 0 шп. в 5 м от него, М 1:500
+            return 275.23 - 2.0 * (5.0 + 5.5 * fr)
+
+        for lbl, fr, y_m, sgn, dy in (("К1-ЛБ", 5, 2.6, +1, 2.3), ("К4-ЛБ", 13, 2.8, +1, 2.3),
+                                      ("К1-ПрБ", 5, 2.6, -1, -4.4), ("К4-ПрБ", 13, 2.8, -1, -4.4)):
+            add_reinforced_block(dc, mod7, x_frame(fr), y_cl_true + sgn * 2.0 * y_m, w=2.8, h=2.0,
+                                 label=lbl, lbl_dx=-3.0, lbl_dy=dy, layer_num=11)
 
         # Add reinforced 2000x1500 mm blocks (4.0 x 3.0 mm) around cutout and compensating midship block on ПрБ
         add_reinforced_block(dc, mod7, 170.63, y_cl_true + 6.0, label="К2д-ЛБ", lbl_dx=-3.0, lbl_dy=2.4, layer_num=11)
@@ -217,10 +240,11 @@ def main():
             ("Дополнения к ТТ (повр. №3, 9-11 шп. ЛБ, Док №2):", True),
             ("9. В пределах 9-11 шп. ЛБ клетки не ставить; шаг КБ сгустить до 1200 мм (h=1400 мм).", False),
             ("10. Усилить ДОУ клетками 2000х1500: К2д (8.6 шп.), К3д (11.4 шп.), Кср-ПрБ (10 шп.).", False),
-            ("11. Ординаты и балластировку дока см. модиф. таблицу 1 и пояснительную записку.", False),
+            ("11. К1 и К4 перенести на переборки 5 и 13 шп. (пологое днище); старые места зачёркнуты.", False),
+            ("12. Ординаты и балластировку дока см. модиф. таблицу 1 и пояснительную записку.", False),
         ]
         for idx_l, (txt_l, is_b) in enumerate(tr_lines):
-            add_text(dc, mod7, 232.8, 79.5 - idx_l * 4.8, txt_l, height=2.0, color_bgr=0xAA2200, bold=is_b, layer_num=11)
+            add_text(dc, mod7, 232.8, 80.2 - idx_l * 4.0, txt_l, height=2.0, color_bgr=0xAA2200, bold=is_b, layer_num=11)
 
         # ------------------------------------------------------------------
         # 4. Update Title Block (IStamp)
