@@ -45,146 +45,161 @@ def load_results():
 
 def plot_fig01(res):
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5.8), dpi=300)
+    ship = res["ship"]
+    st = res["damaged_strength"]
+    k_H = ship["H"] / 11.3
+    zh1, zh2 = ship["hole_z"][0] / k_H, ship["hole_z"][1] / k_H
+    zdef = 1.0 / k_H
 
-    # Panel A: Reference cross-section (25.9 x 11.3 m) with Damage #3
-    B_c, H_c = 25.9, 11.3
+    # Panel A: исходный чертёж сечения (25.9 x 11.3 м) и связи, выключенные пробоиной 4 x 2 м
+    B_c, H_c, R = 25.9, 11.3, 1.6
     y_lwb = 10.65
-    ax1.set_title("а) Конструктивный мидель-шпангоут с зоной повреждения №3\n(по исходному чертежу, B=25.9 м, H=11.3 м)", fontsize=9.5, fontweight="bold")
-
-    # Intact hull outline
-    ax1.plot([-B_c/2, -B_c/2, -B_c/2+1.6, B_c/2-1.6, B_c/2, B_c/2, -B_c/2],
-             [H_c, 1.6, 0, 0, 1.6, H_c, H_c], lw=1.6, color="#1E293B")
-    # Bilge arcs
-    th_l = np.linspace(np.pi, 1.5*np.pi, 30)
-    ax1.plot(-B_c/2 + 1.6 + 1.6*np.cos(th_l), 1.6 + 1.6*np.sin(th_l), lw=1.6, color="#1E293B")
-    th_r = np.linspace(1.5*np.pi, 2*np.pi, 30)
-    ax1.plot(B_c/2 - 1.6 + 1.6*np.cos(th_r), 1.6 + 1.6*np.sin(th_r), lw=1.6, color="#1E293B")
-
-    # Inner bottom, decks, wing bulkheads
+    ax1.set_title("а) Конструктивный мидель-шпангоут (исходный чертёж, B=25.9 м, H=11.3 м)\n"
+                  "и связи, выключенные пробоиной 4×2 м (пересчёт на чертёж: z = %.2f…%.2f м)" % (zh1, zh2),
+                  fontsize=9, fontweight="bold")
+    ax1.plot([-B_c/2, -B_c/2], [R, H_c], lw=1.6, color="#1E293B")
+    ax1.plot([B_c/2, B_c/2], [R, H_c], lw=1.6, color="#1E293B")
+    ax1.plot([-B_c/2 + R, B_c/2 - R], [0, 0], lw=1.6, color="#1E293B")
+    ax1.plot([-B_c/2, B_c/2], [H_c, H_c], lw=1.6, color="#1E293B")
+    th = np.linspace(np.pi, 1.5*np.pi, 40)
+    ax1.plot(-B_c/2 + R + R*np.cos(th), R + R*np.sin(th), lw=1.6, color="#1E293B")
+    th = np.linspace(1.5*np.pi, 2*np.pi, 40)
+    ax1.plot(B_c/2 - R + R*np.cos(th), R + R*np.sin(th), lw=1.6, color="#1E293B")
     for z in [2.0, 5.0, 8.1]:
-        ax1.plot([-B_c/2, B_c/2], [z, z], lw=1.1, color="#334155")
+        ax1.plot([-B_c/2, B_c/2], [z, z], lw=1.0, color="#334155")
     for y in [-y_lwb, y_lwb]:
-        ax1.plot([y, y], [2.0, H_c], lw=1.2, color="#334155")
+        ax1.plot([y, y], [2.0, H_c], lw=1.1, color="#334155")
     for y in [0, -3.5, 3.5, -7.0, 7.0, -y_lwb, y_lwb]:
         ax1.plot([y, y], [0, 2.0], lw=0.8, color="#475569")
-
-    # Highlight Damage Zone #3 (port side bottom/bilge/lower wing)
-    dmg_poly = [(-B_c/2 - 0.5, 5.2), (-B_c/2 - 0.5, -0.3), (-7.8, -0.3), (-7.8, 2.3), (-9.8, 2.3), (-9.8, 5.2)]
-    ax1.add_patch(Polygon(dmg_poly, closed=True, lw=1.6, ec="#DC2626", fc="#FCA5A5", alpha=0.45, hatch="///", zorder=4))
-    ax1.text(-11.0, 3.5, "Зона\n№3", ha="center", va="center", fontsize=10, fontweight="bold", color="#991B1B",
-             bbox=dict(boxstyle="circle,pad=0.3", fc="white", ec="#DC2626"))
-
-    z0 = res["damaged_strength"]["cross_section_intact"]["z_na_m"]
-    zd = res["damaged_strength"]["cross_section_damaged"]["z_na_m"]
-    ax1.axhline(z0, color="#2563EB", ls="--", lw=1.1, label=f"Нейтр. ось целая z₀ = {z0:.2f} м")
-    ax1.axhline(zd, color="#DC2626", ls="-.", lw=1.1, label=f"Нейтр. ось повр. z₁ = {zd:.2f} м")
+    # пробоина: участок скулы от zh1 до R и нижний пояс борта до zh2
+    phi1 = np.arccos(1 - zh1 / R)
+    ph = np.linspace(phi1, np.pi/2, 30)
+    ax1.plot(-B_c/2 + R - R*np.sin(ph), R - R*np.cos(ph), lw=5, color="#DC2626", solid_capstyle="butt", zorder=5)
+    ax1.plot([-B_c/2, -B_c/2], [R, zh2], lw=5, color="#DC2626", solid_capstyle="butt", zorder=5, label="Пробоина (обшивка и набор)")
+    # деформированные внутренние связи
+    ax1.plot([-B_c/2 + 0.05, -B_c/2 + 0.05 + zdef], [2.0, 2.0], lw=4, color="#F59E0B", zorder=5, label="Деформированные связи (выключены)")
+    ax1.plot([-y_lwb, -y_lwb], [2.0, 2.0 + zdef], lw=4, color="#F59E0B", zorder=5)
+    ax1.plot([-y_lwb, -y_lwb], [0.0, 2.0], lw=4, color="#F59E0B", zorder=5)
+    ax1.annotate("Пробоина 4×2 м\n(ЛБ, скула)", xy=(-B_c/2, 1.9), xytext=(-8.0, 3.4), fontsize=8, fontweight="bold",
+                 color="#991B1B", arrowprops=dict(arrowstyle="->", color="#991B1B"))
+    z0 = st["cross_section_intact"]["z_na_m"]; zd = st["cross_section_damaged"]["z_na_m"]
+    ax1.axhline(z0, color="#2563EB", ls="--", lw=1.0, label=f"Нейтр. ось целая z₀ = {z0:.2f} м")
+    ax1.axhline(zd, color="#DC2626", ls="-.", lw=1.0, label=f"Нейтр. ось повр. z₁ = {zd:.2f} м")
     ax1.axvline(0, color="#64748B", ls=":", lw=0.8)
-    ax1.set_xlim(-15.5, 15.5)
-    ax1.set_ylim(-1.2, 13.0)
-    ax1.set_xlabel("Поперечная координата y, м (ЛБ слева)")
-    ax1.set_ylabel("Возвышение над ОП z, м")
-    ax1.legend(loc="upper right", fontsize=7.5)
+    ax1.set_xlim(-15.5, 15.5); ax1.set_ylim(-1.2, 13.4)
+    ax1.set_xlabel("Поперечная координата y, м (ЛБ слева)"); ax1.set_ylabel("Возвышение над ОП z, м")
+    ax1.legend(loc="upper right", fontsize=6.8)
     ax1.grid(True, ls=":", alpha=0.4)
 
-    # Panel B: Scaled Ship B1 midship section + repair block cut boundaries
-    B_s, H_s = res["ship"]["B"], res["ship"]["H"]
-    ax2.set_title("б) Приведённое сечение корабля В1 (B=12.0 м, H=8.5 м)\nи границы выреза/нового блока (9–11 шп. ЛБ)", fontsize=9.5, fontweight="bold")
-    ax2.plot([-B_s/2, -B_s/2, -B_s/2+1.0, B_s/2-1.0, B_s/2, B_s/2, -B_s/2],
-             [H_s, 1.0, 0, 0, 1.0, H_s, H_s], lw=1.6, color="#1E293B")
+    # Panel B: сечение корабля В1 по 10 шп.
+    B_s, H_s, Rb = ship["B"], ship["H"], 1.0
+    tech = res["repair_technology"]
+    ax2.set_title("б) Сечение корабля В1 по 10 шп. (B=12.0 м, H=8.5 м): пробоина 4×2 м,\n"
+                  "контур выреза под вставку и опоры в доке", fontsize=9, fontweight="bold")
+    ax2.plot([-B_s/2, -B_s/2], [Rb, H_s], lw=1.6, color="#1E293B")
+    ax2.plot([B_s/2, B_s/2], [Rb, H_s], lw=1.6, color="#1E293B")
+    ax2.plot([-B_s/2 + Rb, B_s/2 - Rb], [0, 0], lw=1.6, color="#1E293B")
+    ax2.plot([-B_s/2, B_s/2], [H_s, H_s], lw=1.6, color="#1E293B")
+    th = np.linspace(np.pi, 1.5*np.pi, 40)
+    ax2.plot(-B_s/2 + Rb + Rb*np.cos(th), Rb + Rb*np.sin(th), lw=1.6, color="#1E293B")
+    th = np.linspace(1.5*np.pi, 2*np.pi, 40)
+    ax2.plot(B_s/2 - Rb + Rb*np.cos(th), Rb + Rb*np.sin(th), lw=1.6, color="#1E293B")
     for z in [1.35, 3.80, 6.15]:
         ax2.plot([-B_s/2, B_s/2], [z, z], lw=1.0, color="#334155")
     for y in [-4.55, 4.55]:
         ax2.plot([y, y], [1.35, H_s], lw=1.1, color="#334155")
-    # Waterline T=3.2 m
-    ax2.axhline(3.2, color="#0284C7", ls="--", lw=1.1, label="КВЛ (T = 3.20 м)")
-    # Block cut boundary
-    blk_poly = [(-6.15, 3.80), (-6.15, -0.15), (-3.60, -0.15), (-3.60, 1.50), (-4.40, 1.50), (-4.40, 3.80)]
-    ax2.add_patch(Polygon(blk_poly, closed=True, lw=1.6, ec="#B91C1C", fc="#FECACA", alpha=0.55, hatch="xx", zorder=4))
-    ax2.annotate("Новый блок\n(19.2 т, 3 секции)", xy=(-4.9, 1.8), xytext=(-2.5, 4.8),
-                 arrowprops=dict(arrowstyle="->", color="#991B1B", lw=1.2), fontsize=8.5, fontweight="bold", color="#991B1B")
-    # Keelblock under CL
-    ax2.add_patch(Rectangle((-0.6, -1.4), 1.2, 1.4, fc="#475569", ec="#0F172A"))
-    ax2.text(0, -0.7, "КБ", ha="center", va="center", color="white", fontsize=6.5, fontweight="bold")
-    # Side block only on Starboard at 10 шп. (Кср-ПрБ)!
-    ax2.add_patch(Rectangle((2.25, -1.4), 1.5, 1.55, fc="#BFDBFE", ec="#1D4ED8"))
-    ax2.text(3.0, -0.65, "Кср-ПрБ", ha="center", va="center", color="#1E3A8A", fontsize=6.5, fontweight="bold")
-    ax2.text(-3.0, -0.7, "На 9–11 шп. ЛБ\nклеток нет!", ha="center", va="center", color="#991B1B", fontsize=7, fontweight="bold")
-
-    ax2.set_xlim(-7.5, 7.5)
-    ax2.set_ylim(-2.0, 9.8)
-    ax2.set_xlabel("Поперечная координата y, м (ЛБ слева)")
-    ax2.set_ylabel("Высота z от ОП, м")
-    ax2.legend(loc="upper right", fontsize=8)
+    # затопленные помещения ЛБ (между 9 и 11 шп.)
+    ax2.add_patch(Rectangle((-6.0, 1.35), 1.45, 3.2 - 1.35, fc="#BAE6FD", ec="none", alpha=0.8, zorder=1))
+    ax2.add_patch(Rectangle((-6.0 + 0.3, 0.02), 2.4 - 0.3, 1.33, fc="#BAE6FD", ec="none", alpha=0.8, zorder=1))
+    ax2.text(-5.28, 2.3, "затоп.", ha="center", fontsize=6.5, color="#075985", rotation=90)
+    ax2.text(-4.6, 0.65, "затоплено", ha="center", fontsize=6.5, color="#075985")
+    # пробоина на скуле/борту z = 0.3...2.3 м
+    z1, z2 = ship["hole_z"]
+    ph1 = np.arccos(1 - z1 / Rb)
+    ph = np.linspace(ph1, np.pi/2, 30)
+    ax2.plot(-B_s/2 + Rb - Rb*np.sin(ph), Rb - Rb*np.cos(ph), lw=5, color="#DC2626", solid_capstyle="butt", zorder=5)
+    ax2.plot([-B_s/2, -B_s/2], [Rb, z2], lw=5, color="#DC2626", solid_capstyle="butt", zorder=5)
+    # контур выреза (вставки) z = 0.15...2.6 м — пунктир снаружи обшивки
+    cz1, cz2 = ship["cut_z"]
+    ph1 = np.arccos(1 - cz1 / Rb)
+    ph = np.linspace(ph1, np.pi/2, 30)
+    xs = list(-B_s/2 + Rb - (Rb + 0.18)*np.sin(ph)); ys = list(Rb - (Rb + 0.18)*np.cos(ph))
+    xs += [-B_s/2 - 0.18]; ys += [cz2]
+    ax2.plot(xs, ys, ls="--", lw=1.4, color="#7F1D1D", zorder=6)
+    ax2.plot([-6.0 + 0.05, -6.0 + 1.05], [1.35, 1.35], lw=4, color="#F59E0B", zorder=5)
+    ax2.plot([-4.55, -4.55], [1.35, 2.35], lw=4, color="#F59E0B", zorder=5)
+    ax2.annotate(f"Пробоина 4×2 м, z = {z1}…{z2} м", xy=(-6.0, 1.6), xytext=(-3.4, 5.1), fontsize=8, fontweight="bold",
+                 color="#991B1B", arrowprops=dict(arrowstyle="->", color="#991B1B"))
+    ax2.annotate(f"Контур выреза / секция-вставка С-1\n{tech['l_blk_m']} × {tech['girth_m']} м по обводу, {tech['m_s1_t']} т",
+                 xy=(-6.2, 2.5), xytext=(-3.4, 7.0), fontsize=7.5, color="#7F1D1D",
+                 arrowprops=dict(arrowstyle="->", color="#7F1D1D"))
+    ax2.axhline(3.2, color="#0284C7", ls="--", lw=1.0, label="КВЛ (T = 3.20 м)")
+    ax2.add_patch(Rectangle((-0.2, -1.4), 0.4, 1.4, fc="#475569", ec="#0F172A"))
+    ax2.text(0, -1.6, "КБ", ha="center", va="top", fontsize=6.5, fontweight="bold")
+    ax2.add_patch(Rectangle((3.0 - 0.75, -1.4), 1.5, 1.4, fc="#BFDBFE", ec="#1D4ED8"))
+    ax2.text(3.0, -0.7, "Кср-ПрБ", ha="center", va="center", color="#1E3A8A", fontsize=6.5, fontweight="bold")
+    ax2.text(-3.0, -0.75, "ЛБ: между переборками\n9 и 11 шп. клеток нет", ha="center", va="center", color="#991B1B", fontsize=7, fontweight="bold")
+    ax2.set_xlim(-7.5, 7.5); ax2.set_ylim(-2.0, 9.8)
+    ax2.set_xlabel("Поперечная координата y, м (ЛБ слева)"); ax2.set_ylabel("Высота z от ОП, м")
+    ax2.legend(loc="upper right", fontsize=7.5)
     ax2.grid(True, ls=":", alpha=0.4)
-
     plt.tight_layout()
     plt.savefig(os.path.join(FIG_DIR, "01_cross_section_damage3.png"), dpi=300)
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------
-# 3. Figure 02: Longitudinal Section of Damaged Compartment (6-13 шп.)
-# ---------------------------------------------------------------------------
-
 def plot_fig02(res):
+    ship = res["ship"]
+    tech = res["repair_technology"]
     fig, ax = plt.subplots(figsize=(12, 4.8), dpi=300)
-    ax.set_title("Продольный разрез корабля В1 в районе повреждения №3 (6–13 шп., левый борт)", fontsize=10.5, fontweight="bold")
-
-    # Frame positions from s=38 m (6 шп.) to s=76.5 m (13 шп.)
-    # Ship bow is right (smaller s) -> let's plot stern on LEFT (higher s) and bow on RIGHT (smaller s) to match docking drawing!
-    # Wait: plotting frame number left-to-right 13 -> 6 or 6 -> 13? Standard ship drawings have stern on left, bow on right -> 13..6 шп.
-    # Let's use x = 65.5 - s (distance from midship: positive = bow, negative = stern) OR simply frame number on x-axis!
-    # Using s from bow reversed (x = -s_m) with frame ticks 13, 12, 11, 10, 9, 8, 7, 6:
+    ax.set_title("Продольный разрез корабля В1 по ЛБ в районе повреждения (6–13 шп.): пробоина 4×2 м, вырез, затопленные помещения",
+                 fontsize=10, fontweight="bold")
     s_min, s_max = 38.0, 76.5
     ax.set_xlim(-s_max, -s_min)
-    ax.set_ylim(-0.6, 9.5)
-
-    # Hull decks
     for z, lbl in [(0.0, "Наружное дно"), (1.35, "Второе дно (1.35 м)"), (3.80, "Нижняя палуба (3.80 м)"),
                    (6.15, "Средняя палуба (6.15 м)"), (8.50, "Верхняя палуба (8.50 м)")]:
         ax.plot([-s_max, -s_min], [z, z], lw=1.2, color="#1E293B")
         ax.text(-s_max + 0.6, z + 0.12, lbl, fontsize=7, color="#334155")
-
-    # Bulkheads at odd frames 7, 9, 11, 13
     for fr in [7, 9, 11, 13]:
         s_fr = 5.0 + fr * 5.5
         ax.plot([-s_fr, -s_fr], [0.0, 8.50], lw=1.8, color="#0F172A")
         ax.text(-s_fr, 8.85, f"{fr} шп. (ВНП)", ha="center", va="bottom", fontsize=8, fontweight="bold")
-
-    # Waterline T = 3.2 m
-    ax.axhline(3.2, color="#0284C7", ls="--", lw=1.2, label="КВЛ (T = 3.20 м)")
-    ax.set_ylim(-0.6, 10.2)
-
-    # Damage / cutout zone between 9 and 11 шп. (s=54.5..65.5), z=0..3.80 m
     s9, s11 = 54.5, 65.5
-    ax.add_patch(Rectangle((-s11, 0.0), s11 - s9, 3.80, lw=1.8, ec="#DC2626", fc="#FEE2E2", alpha=0.6, hatch="//", zorder=3))
-    ax.text(-(s9 + s11) / 2, 2.55, "ЗОНА ВЫРЕЗА И ЗАМЕНЫ БЛОКА №3\n(отсек 9–11 шп. ЛБ, L = 11.0 м)",
-            ha="center", va="center", fontsize=8.5, fontweight="bold", color="#991B1B",
-            bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="#DC2626"))
-
-    # Equipment schematic inside compartment 9-11 шп.
-    ax.add_patch(Rectangle((-64.0, 1.45), 2.0, 0.8, fc="#93C5FD", ec="#1D4ED8", zorder=4))
-    ax.text(-63.0, 1.85, "Насос\nНЦВ", ha="center", va="center", fontsize=6.5, fontweight="bold")
-    ax.add_patch(Rectangle((-58.0, 1.45), 2.2, 0.7, fc="#A7F3D0", ec="#047857", zorder=4))
-    ax.text(-56.9, 1.80, "Клинкеты\nДу100", ha="center", va="center", fontsize=6.5, fontweight="bold")
-    ax.plot([-64.5, -55.5], [0.65, 0.65], lw=2.0, color="#047857", zorder=4)
-    ax.text(-60.0, 0.82, "Магистраль осушения/балласта", ha="center", fontsize=6.5, color="#065F46")
-
-    # Temporary shoring in adjacent compartments 7-9 and 11-13
-    for xa, xb in [(-74.0, -65.5), (-54.5, -46.0)]:
-        ax.plot([xa + 1.5, xb - 1.5], [3.6, 1.5], lw=1.5, color="#B45309", ls="-.")
-    ax.text(-71.0, 2.8, "Подкрепление\nсмежн. переборок", ha="center", fontsize=6.5, color="#92400E")
-    ax.text(-49.0, 2.8, "Подкрепление\nсмежн. переборок", ha="center", fontsize=6.5, color="#92400E")
-
-    # Frame axis ticks
+    # затопленные помещения 9-11 шп. ЛБ: междудонное пространство и бортовой отсек до ватерлинии
+    ax.add_patch(Rectangle((-s11, 0.0), s11 - s9, 1.35, fc="#BAE6FD", ec="none", alpha=0.85, zorder=1))
+    ax.add_patch(Rectangle((-s11, 1.35), s11 - s9, 3.25 - 1.35, fc="#E0F2FE", ec="none", alpha=0.9, zorder=1))
+    ax.text(-65.2, 3.75, f"Затоплено: бортовой отсек и междудонное пространство ЛБ,\n9–11 шп., P = {res['damaged_hydrostatics']['P_water_tf']} тс",
+            fontsize=7, color="#075985", va="bottom", zorder=7)
+    # пробоина и контур выреза
+    hs, hz = ship["hole_s"], ship["hole_z"]
+    cs, cz = ship["cut_s"], ship["cut_z"]
+    ax.add_patch(Rectangle((-hs[1], hz[0]), hs[1] - hs[0], hz[1] - hz[0], lw=1.8, ec="#DC2626", fc="#FCA5A5", alpha=0.75, hatch="//", zorder=4))
+    ax.add_patch(Rectangle((-cs[1], cz[0]), cs[1] - cs[0], cz[1] - cz[0], lw=1.5, ec="#7F1D1D", fc="none", ls="--", zorder=5))
+    ax.annotate(f"Пробоина 4×2 м ({tech['hole_fr'][0]}–{tech['hole_fr'][1]} шп., z = {hz[0]}…{hz[1]} м)",
+                xy=(-60.0, 1.3), xytext=(-53.8, 5.0), fontsize=8, fontweight="bold", color="#991B1B",
+                arrowprops=dict(arrowstyle="->", color="#991B1B"))
+    ax.annotate(f"Контур выреза {tech['l_blk_m']} м ({tech['cut_fr'][0]}–{tech['cut_fr'][1]} шп.)",
+                xy=(-57.6, 2.6), xytext=(-53.8, 4.2), fontsize=7.5, color="#7F1D1D",
+                arrowprops=dict(arrowstyle="->", color="#7F1D1D"))
+    ax.add_patch(Rectangle((-64.6, 1.45), 1.8, 0.7, fc="#93C5FD", ec="#1D4ED8", zorder=4))
+    ax.text(-63.7, 1.8, "Насос\nНЦВ", ha="center", va="center", fontsize=6, fontweight="bold", zorder=7)
+    ax.add_patch(Rectangle((-56.5, 1.45), 1.6, 0.6, fc="#A7F3D0", ec="#047857", zorder=4))
+    ax.text(-55.7, 1.75, "Клинкеты", ha="center", va="center", fontsize=6, fontweight="bold", zorder=7)
+    ax.plot([-65.0, -55.0], [0.65, 0.65], lw=1.8, color="#047857", zorder=4)
+    # опоры в доке под ЛБ: К2 (7), К2д (9), К3д (11), К4 (13)
+    for fr, lbl in [(7, "К2"), (9, "К2д"), (11, "К3д"), (13, "К4")]:
+        s_fr = 5.0 + fr * 5.5
+        ax.add_patch(Rectangle((-s_fr - 0.8, -0.55), 1.6, 0.5, fc="#BFDBFE", ec="#1D4ED8", zorder=4))
+        ax.text(-s_fr, -0.3, lbl, ha="center", va="center", fontsize=6.5, fontweight="bold", color="#1E3A8A", zorder=7)
+    ax.axhline(3.2, color="#0284C7", ls="--", lw=1.2, label="КВЛ (T = 3.20 м)")
+    ax.set_ylim(-0.8, 10.2)
     fr_ticks = list(range(6, 14))
     ax.set_xticks([-(5.0 + f * 5.5) for f in fr_ticks])
     ax.set_xticklabels([f"{f} шп." for f in fr_ticks])
     ax.set_ylabel("Высота от ОП z, м")
-    ax.set_xlabel("Теоретические шпангоуты (корма слева, нос справа)")
+    ax.set_xlabel("Теоретические шпангоуты (корма слева, нос справа); снизу — клетки ЛБ в доке")
     ax.legend(loc="upper right", bbox_to_anchor=(0.99, 0.96), fontsize=8)
     ax.grid(True, ls=":", alpha=0.4)
-
     plt.tight_layout()
     plt.savefig(os.path.join(FIG_DIR, "02_longitudinal_section.png"), dpi=300)
     plt.close(fig)
@@ -424,64 +439,55 @@ def plot_fig04(res):
 def plot_fig05(res):
     tech = res["repair_technology"]
     fig, axes = plt.subplots(1, 3, figsize=(14, 4.8), dpi=300)
+    L, G = tech["l_blk_m"], tech["girth_m"]
 
-    # Panel A: Block split into 3 sections
+    # Panel A: секция-вставка С-1 (развёртка наружной обшивки с набором)
     ax = axes[0]
-    ax.set_title("а) Разбивка блока на 3 секции\n(L=11.0 м, масса 19.2 т)", fontsize=9, fontweight="bold")
-    # Section S1 (bottom-bilge), S2 (outer side), S3 (inner wing bulkhead + platform)
-    s1 = [(-2.4, 1.35), (-2.4, 0.4), (-1.8, 0.0), (0.0, 0.0), (0.0, 1.35)]
-    ax.add_patch(Polygon(s1, closed=True, fc="#BFDBFE", ec="#1D4ED8", lw=1.4))
-    ax.text(-1.1, 0.68, f"С-1\n({tech['sections'][0]['mass_t']} т)", ha="center", va="center", fontsize=8, fontweight="bold")
-    ax.add_patch(Rectangle((-2.4, 1.40), 0.7, 2.40, fc="#BBF7D0", ec="#047857", lw=1.4))
-    ax.text(-2.05, 2.60, f"С-2\n({tech['sections'][1]['mass_t']} т)", ha="center", va="center", fontsize=7.5, fontweight="bold")
-    ax.add_patch(Rectangle((-1.65, 1.40), 1.65, 2.40, fc="#FDE68A", ec="#B45309", lw=1.4))
-    ax.text(-0.82, 2.60, f"С-3 (2-й борт\nи платформа)\n({tech['sections'][2]['mass_t']} т)", ha="center", va="center", fontsize=7.5, fontweight="bold")
-    ax.set_xlim(-3.0, 0.6)
-    ax.set_ylim(-0.4, 4.3)
-    ax.set_xlabel("Поперечный размер от внутр. границы, м")
-    ax.set_ylabel("Высота, м")
-    ax.grid(True, ls=":", alpha=0.4)
+    ax.set_title(f"а) Секция-вставка С-1 (развёртка)\n{L} × {G} м по обводу, {tech['m_s1_t']} т", fontsize=9, fontweight="bold")
+    ax.add_patch(Rectangle((0, 0), L, G, fc="#BFDBFE", ec="#1D4ED8", lw=1.6))
+    for z in np.linspace(0.45, G - 0.45, 5):
+        ax.plot([0, L], [z, z], lw=1.2, color="#1E3A8A")
+    for x in np.linspace(0.27, L - 0.27, 9):
+        ax.plot([x, x], [0, G], lw=0.8, color="#475569", ls="-")
+    ax.add_patch(Rectangle((-0.03, -0.03), L + 0.06, G + 0.06, fc="none", ec="#B45309", lw=1.0, ls="--"))
+    ax.text(L / 2, G + 0.18, "припуск 30 мм по кромкам (пунктир)", ha="center", fontsize=7, color="#92400E")
+    ax.text(L + 0.1, G / 2, "продольные\nбалки (5)", fontsize=6.5, va="center")
+    ax.text(L / 2, -0.35, "шпангоуты/флоры через ~0.55 м (9)", ha="center", fontsize=6.5)
+    ax.text(L / 2, -0.75, f"Внутренние связи — индивидуально, {tech['m_inner_t']} т", ha="center", fontsize=7, fontweight="bold", color="#B45309")
+    ax.set_xlim(-0.3, L + 1.3); ax.set_ylim(-1.0, G + 0.5)
+    ax.set_xlabel("Длина, м (9.55 → 10.45 шп.)"); ax.set_ylabel("Обвод от z = 0.15 м, м")
+    ax.grid(True, ls=":", alpha=0.3)
 
-    # Panel B: Taking mating dimensions (лазерный тахеометр + шаблоны)
+    # Panel B: снятие присоединительных размеров
     ax = axes[1]
     ax.set_title("б) Схема снятия присоединительных\nразмеров кромок выреза", fontsize=9, fontweight="bold")
-    # Cutout frame
     ax.add_patch(Rectangle((1.0, 1.0), 8.0, 4.0, fc="#FEF2F2", ec="#DC2626", lw=1.8, ls="--"))
-    ax.text(5.0, 3.0, "Контур выреза\n(9–11 шп. ЛБ)", ha="center", va="center", fontsize=8.5, color="#991B1B", fontweight="bold")
-    # Laser total station + reference plane
+    ax.text(5.0, 3.0, f"Контур выреза ЛБ\n{tech['cut_fr'][0]}–{tech['cut_fr'][1]} шп., {L} × {tech['h_blk_m']} м", ha="center", va="center",
+            fontsize=8.5, color="#991B1B", fontweight="bold")
     ax.plot(5.0, 0.2, "k^", ms=8)
     ax.text(5.0, -0.15, "Лазерный тахеометр /\nоптическая база", ha="center", va="top", fontsize=7.5, fontweight="bold")
-    for px, py in [(1.0, 1.0), (1.0, 5.0), (9.0, 1.0), (9.0, 5.0), (5.0, 5.0), (5.0, 1.0)]:
+    for px, py in [(1.0, 1.0), (1.0, 5.0), (9.0, 1.0), (9.0, 5.0), (5.0, 5.0), (5.0, 1.0), (1.0, 3.0), (9.0, 3.0)]:
         ax.plot([5.0, px], [0.2, py], ls=":", lw=1.0, color="#2563EB")
         ax.plot(px, py, "ro", ms=4)
-    ax.text(2.3, 4.4, "Контр. точки\nи шаблоны", fontsize=7.5, color="#1D4ED8")
-    ax.set_xlim(0, 10)
-    ax.set_ylim(-0.8, 6.0)
-    ax.set_xticks([])
-    ax.set_yticks([])
+    ax.text(1.3, 4.45, "контрольные точки,\nшаблоны по шпангоутам", fontsize=7.5, color="#1D4ED8")
+    ax.set_xlim(0, 10); ax.set_ylim(-0.8, 6.0); ax.set_xticks([]); ax.set_yticks([])
 
-    # Panel C: Joining & alignment inside Dock #2
+    # Panel C: подача и стыкование вставки в Доке №2
     ax = axes[2]
-    ax.set_title("в) Схема заводки и стыкования\nблока в Доке №2 (зазор 5.5 м)", fontsize=9, fontweight="bold")
-    # Dock side wall + ship cross section + bogie transport
+    ax.set_title("в) Подача и установка вставки\nв Доке №2 (зазор у ЛБ 5.5 м)", fontsize=9, fontweight="bold")
     ax.add_patch(Rectangle((0.0, 0.0), 1.5, 8.0, fc="#CBD5E1", ec="#0F172A"))
     ax.text(0.75, 4.0, "Башня\nдока\n(ЛБ)", ha="center", va="center", fontsize=7.5, fontweight="bold")
     ax.add_patch(Rectangle((1.5, 0.0), 8.5, 1.2, fc="#E2E8F0", ec="#0F172A"))
-    ax.text(5.75, 0.6, "Стапель-палуба (свободный проход 5.5 м)", ha="center", va="center", fontsize=7)
-    # Ship body on keelblocks
-    ax.add_patch(Rectangle((7.2, 1.2), 1.0, 1.4, fc="#475569", ec="#000"))
+    ax.text(5.75, 0.6, "Стапель-палуба (проход у ЛБ 5.5 м)", ha="center", va="center", fontsize=7)
+    ax.add_patch(Rectangle((7.4, 1.2), 0.5, 1.4, fc="#475569", ec="#000"))
     ax.add_patch(Rectangle((5.5, 2.6), 4.2, 5.0, fc="#E2E8F0", ec="#0F172A"))
-    ax.add_patch(Rectangle((5.5, 2.6), 1.6, 2.3, fc="white", ec="#DC2626", ls="--", lw=1.2))
-    # Bogie + hydraulic jacks + new block
-    ax.add_patch(Rectangle((2.5, 1.5), 2.2, 0.6, fc="#FDE68A", ec="#B45309"))
-    ax.plot([2.9, 4.3], [1.35, 1.35], "ko", ms=5)
-    ax.add_patch(Rectangle((2.7, 2.1), 1.8, 2.2, fc="#93C5FD", ec="#1D4ED8", lw=1.3))
-    ax.text(3.6, 3.2, "Блок\nна тележке\n+ домкраты", ha="center", va="center", fontsize=7, fontweight="bold")
-    ax.annotate("", xy=(5.5, 3.2), xytext=(4.5, 3.2), arrowprops=dict(arrowstyle="->", color="#1D4ED8", lw=2.0))
-    ax.set_xlim(-0.2, 10.0)
-    ax.set_ylim(-0.2, 8.2)
-    ax.set_xticks([])
-    ax.set_yticks([])
+    ax.add_patch(Rectangle((5.5, 2.6), 0.35, 1.5, fc="white", ec="#DC2626", ls="--", lw=1.2))
+    ax.add_patch(Rectangle((2.6, 1.5), 1.9, 0.5, fc="#FDE68A", ec="#B45309"))
+    ax.plot([2.9, 4.2], [1.35, 1.35], "ko", ms=5)
+    ax.add_patch(Rectangle((3.35, 2.0), 0.35, 1.6, fc="#93C5FD", ec="#1D4ED8", lw=1.3))
+    ax.text(3.0, 4.4, f"Вставка С-1\n({tech['m_s1_t']} т) на тележке,\nдомкраты и талрепы", ha="center", va="center", fontsize=7, fontweight="bold")
+    ax.annotate("", xy=(5.45, 3.0), xytext=(3.8, 3.0), arrowprops=dict(arrowstyle="->", color="#1D4ED8", lw=2.0))
+    ax.set_xlim(-0.2, 10.0); ax.set_ylim(-0.2, 8.2); ax.set_xticks([]); ax.set_yticks([])
 
     plt.tight_layout()
     plt.savefig(os.path.join(FIG_DIR, "05_block_and_fitting_schemes.png"), dpi=300)

@@ -113,7 +113,15 @@ def get_ship_data():
         "l_comp": round(2 * frame_step, 2),                  # 11.0 m
         "steel": "10ХСНД",
         "sigma_y_ship": 4000.0,  # kgf/cm2
-        "J_k0": 3.80,            # m4 (typical for L=110, B=12, H=8.5 warship/auxiliary)
+        "J_k0": 3.80,            # m4: интерполяция табл. 1 приложения МУ прочности (кор. №1: 82 м, 1200 т -> 3 м4; №2: 125 м, B=12 м -> 4 м4)
+        # Пробоина по заданию: 4 м вдоль корпуса x 2 м по высоте, ЛБ, скула (зона 3), середина на миделе (10 шп.)
+        "hole_L": 4.0,
+        "hole_H": 2.0,
+        "hole_s": [58.0, 62.0],    # м от носового веска (9.64-10.36 шп.)
+        "hole_z": [0.3, 2.3],      # м от ОП
+        # Контур выреза (вставки) после уточнения границ: +0.5 м по длине до ближайших флоров/шпангоутов, по высоте до 2.6 м
+        "cut_s": [57.5, 62.5],     # 9.55-10.45 шп., длина 5.0 м
+        "cut_z": [0.15, 2.6],
     }
 
 
@@ -132,21 +140,23 @@ def calc_damaged_hydrostatics(ship):
 
     V = D / gamma  # 2146.34 m3
     delta = V / (L * B * T)  # 0.5081
-    alpha_wl = 0.75
-    S_wl = alpha_wl * L * B  # 990.0 m2
+    # Коэффициенты ватерлинии сняты с теоретического чертежа корабля В (рис. 7а, 7б МУ по доковому чертежу):
+    # полуширины КВЛ по 21 теор. шп., нормированные на B/2, интегрированы по Симпсону.
+    alpha_wl = 0.788
+    S_wl = alpha_wl * L * B
     q_tcm = gamma * S_wl / 100.0  # 10.1475 tf/cm
 
     # Transverse & longitudinal hydrostatics (empirical formulas from ship theory)
-    c_x = 0.062  # typical waterplane inertia coeff at alpha=0.75
-    I_x = c_x * L * (B ** 3)  # 11784.96 m4
-    r_0 = I_x / V             # 5.4907 m
-    z_C = 0.578 * T           # 1.8496 m (from body plan form)
+    c_x = 0.0508  # I_x / (L*B^3) по теоретическому чертежу (Симпсон по 21 шп.)
+    I_x = c_x * L * (B ** 3)
+    r_0 = I_x / V
+    z_C = T * (5.0 / 6.0 - delta / (3.0 * alpha_wl))  # формула Норманда
     h_0 = z_C + r_0 - ship["z_G"]  # 1.340 m
     M_kr_1deg = D * h_0 / 57.3     # 51.46 tf*m / deg
 
     # Longitudinal metacentric radius R = I_yf / V ~ (0.045 * B * L^3) / V
-    I_y = 0.0448 * B * (L ** 3)
-    R_0 = I_y / V                  # ~332.9 m
+    I_y = 0.0488 * B * (L ** 3)    # I_yF по теоретическому чертежу (относительно ЦТ ватерлинии)
+    R_0 = I_y / V
     H_0 = z_C + R_0 - ship["z_G"]  # ~328.7 m
     M_dif_1cm = D * H_0 / (100.0 * L)  # 65.74 tf*m / cm
 
@@ -155,7 +165,9 @@ def calc_damaged_hydrostatics(ship):
     b_wing = 1.45            # m width of port wing/double-side zone scaled to B=12 m
     h_db = 1.35              # m double bottom height scaled to H=8.5 m
     b_db_breach = 2.40       # m breached port double-bottom bay width (inboard of bilge)
-    mu = 0.85                # permeability
+    mu_wing = 0.85           # бортовой отсек с оборудованием и трубопроводами
+    mu_db = 0.95             # междудонное пространство (цистерна)
+    mu = mu_wing
 
     # Volume flooded up to T_0 = 3.2 m:
     # 1) Port lower wing compartment (z = 1.35..3.20 m, height 1.85 m, width 1.45 m)
@@ -163,20 +175,20 @@ def calc_damaged_hydrostatics(ship):
     V_wing = l_comp * b_wing * (T - h_db)
     V_db = l_comp * b_db_breach * h_db * 0.92
     V_flood_geom = V_wing + V_db
-    V_flood = mu * V_flood_geom
+    V_flood = mu_wing * V_wing + mu_db * V_db
     P_water = gamma * V_flood
 
     # Centroid of flooded water (from midship, OP, CL)
     # Midship is 10 шп.; compartment 9-11 шп. is centered at 10 шп. => x_flood = 0.0 m
     x_flood = 0.0
-    x_F = -1.5  # m center of flotation aft of midship
+    x_F = -5.3  # м, ЦТ ватерлинии в корму от миделя (по теоретическому чертежу, транцевая корма)
     y_wing = -(B / 2.0 - b_wing / 2.0)   # -5.275 m
     y_db = -(B / 2.0 - b_db_breach / 2.0)  # -4.80 m
     z_wing = h_db + (T - h_db) / 2.0     # 2.275 m
     z_db = h_db / 2.0                    # 0.675 m
 
-    y_flood = (V_wing * y_wing + V_db * y_db) / V_flood_geom
-    z_flood = (V_wing * z_wing + V_db * z_db) / V_flood_geom
+    y_flood = (mu_wing * V_wing * y_wing + mu_db * V_db * y_db) / V_flood
+    z_flood = (mu_wing * V_wing * z_wing + mu_db * V_db * z_db) / V_flood
 
     # Free surface moment inside breached wing compartment (open to sea -> partial free surface of inner bay)
     # Using lost-buoyancy/added-weight equivalent: intact waterplane lost over wing area S_lost = l_comp * b_wing
@@ -185,16 +197,20 @@ def calc_damaged_hydrostatics(ship):
     # Wait: by added weight method with free communication to sea, we can account for waterplane loss directly:
     # Actually let's check both standard added-weight free surface i_x_tank = l * b^3 / 12 and waterplane loss:
     # In guide_repair p.6: "определить количество влившейся воды... найти координаты... вычислить моменты... разделить на п.4".
-    i_x_tank = l_comp * (b_wing ** 3) / 12.0  # 2.79 m4 (small because longitudinal wing is narrow)
+    i_x_tank = l_comp * (b_wing ** 3) / 12.0
+    s_fs = l_comp * b_wing                      # площадь свободной поверхности в бортовом отсеке, сообщающемся с морем
     D_dmg = D + P_water
     z_G_dmg = (D * ship["z_G"] + P_water * z_flood) / D_dmg
-    h_dmg = z_C + (I_x - i_x_tank) / (D_dmg / gamma) - z_G_dmg  # slight increase from low water + small drop from fs
 
     # Sinkage, heel, trim
     dT_cm = P_water / q_tcm
     T_dmg = T + dT_cm / 100.0
+    # Метод приёма груза: поправка на свободную поверхность отсека, сообщающегося с морем, γ(i + s·y²)
+    dh_load = P_water / D_dmg * (T + dT_cm / 200.0 - h_0 - z_flood)
+    dh_fs = gamma * (i_x_tank + s_fs * y_wing ** 2) / D_dmg
+    h_dmg = h_0 + dh_load - dh_fs
     M_kr = P_water * abs(y_flood)
-    theta_deg = M_kr / (D_dmg * h_dmg / 57.3)
+    theta_deg = math.degrees(math.atan(M_kr / (D_dmg * h_dmg)))
     M_dif = P_water * (x_flood - x_F)
     psi_cm = abs(M_dif) / M_dif_1cm
     psi_m = psi_cm / 100.0
@@ -219,6 +235,15 @@ def calc_damaged_hydrostatics(ship):
         "h_db_m": h_db,
         "b_db_breach_m": b_db_breach,
         "mu": mu,
+        "mu_wing": mu_wing,
+        "mu_db": mu_db,
+        "V_wing_m3": round(V_wing, 2),
+        "V_db_m3": round(V_db, 2),
+        "s_fs_m2": round(s_fs, 2),
+        "dh_load_m": round(dh_load, 3),
+        "dh_fs_m": round(dh_fs, 3),
+        "c_x": c_x,
+        "x_F_m": x_F,
         "V_flood_geom_m3": round(V_flood_geom, 2),
         "V_flood_m3": round(V_flood, 2),
         "P_water_tf": round(P_water, 2),
@@ -288,42 +313,62 @@ def calc_cross_section_and_strength(ship, hydro):
     # Center keel plate s20 (width 2.0 m) - INTACT
     add_el("Горизонтальный киль s20 (центр)", "Ц", 2.0 * 0.020, 0.010, 0.0, False)
     # Flat bottom plating s18 (each side y=1.0..11.35 m -> width 10.35 m, t=18 mm)
-    # Port outer 3.0 m of flat bottom (y=8.35..11.35) is inside Damage #3 circle
+    # Пробоина 4 x 2 м начинается на скуле: плоская часть днища ЛБ не повреждена
     add_el("Днищевая обшивка s18 (внутр. часть, ЛБ)", "ЛБ", 7.35 * 0.018, 0.009, 0.0, False)
-    add_el("Днищевая обшивка s18 (наруж. часть, ЛБ)", "ЛБ", 3.00 * 0.018, 0.009, 0.0, True)
+    # Пробоина 4 x 2 м на корабле В1: z = 0.3...2.3 м (ОП). Перевод на чертёж сечения (H = 11.3 м): k_H = 8.5 / 11.3
+    k_H = ship["H"] / H_c
+    zh1 = ship["hole_z"][0] / k_H    # ~0.40 м по чертежу
+    zh2 = ship["hole_z"][1] / k_H    # ~3.06 м по чертежу
+    z_def = 1.0 / k_H                # 1.0 м деформированного пояса внутренних связей (2-е дно, прод. переборка)
+    # Плоская часть днища ЛБ вне пробоины (пробоина начинается на скуле)
+    add_el("Днищевая обшивка s18 (наруж. часть, ЛБ)", "ЛБ", 3.00 * 0.018, 0.009, 0.0, False)
     add_el("Днищевая обшивка s18 (ПрБ)", "ПрБ", 10.35 * 0.018, 0.009, 0.0, False)
-    # Bilge strake s21 (arc length ~2.5 m, t=21 mm) - DAMAGED on port
-    add_el("Скуловой лист s21 (ЛБ)", "ЛБ", 2.50 * 0.021, 0.55, 2.50 * 0.021 * (1.2**2) / 12.0, True)
+    # Скуловой лист s21 (дуга R = 1.6 м): нижняя часть дуги до z = zh1 цела, выше — в пробоине
+    phi1 = math.acos(1.0 - zh1 / R_bilge)
+    arc_ok = R_bilge * phi1
+    arc_dmg = R_bilge * (math.pi / 2.0 - phi1)
+    z_ok = R_bilge - R_bilge * math.sin(phi1) / phi1
+    z_dm = R_bilge - R_bilge * (1.0 - math.sin(phi1)) / (math.pi / 2.0 - phi1)
+    add_el("Скуловой лист s21 (ЛБ, ниже пробоины)", "ЛБ", arc_ok * 0.021, z_ok, arc_ok * 0.021 * zh1 ** 2 / 12.0, False)
+    add_el("Скуловой лист s21 (ЛБ, в пробоине)", "ЛБ", arc_dmg * 0.021, z_dm, arc_dmg * 0.021 * (R_bilge - zh1) ** 2 / 12.0, True)
     add_el("Скуловой лист s21 (ПрБ)", "ПрБ", 2.50 * 0.021, 0.55, 2.50 * 0.021 * (1.2**2) / 12.0, False)
-    # Bottom longitudinals p24a (7 per side; 3 outer damaged on port)
+    # Bottom longitudinals p24a: на скуле ЛБ 2 из 5 попадают в пробоину
     add_el("Днищевой набор p24a (4 шт., внутр. ЛБ)", "ЛБ", 4 * 0.0034, 0.12, 0.0, False)
-    add_el("Днищевой/скуловой набор p24a (5 шт., скула ЛБ)", "ЛБ", 5 * 0.0034, 0.35, 0.0, True)
+    add_el("Скуловой набор p24a (3 шт., ЛБ, ниже пробоины)", "ЛБ", 3 * 0.0034, 0.20, 0.0, False)
+    add_el("Скуловой набор p24a (2 шт., ЛБ, в пробоине)", "ЛБ", 2 * 0.0034, 0.90, 0.0, True)
     add_el("Днищевой/скуловой набор p24a (9 шт., ПрБ)", "ПрБ", 9 * 0.0034, 0.25, 0.0, False)
 
-    # Inner bottom plating s10 (each side width 10.65 m, t=10 mm; outer 2.5 m + wing margin damaged on port)
+    # Inner bottom s10: деформирован крайний пояс шириной 1.0 м (по кораблю) у скулы ЛБ
     add_el("Настил 2-го дна s10 (внутр., ЛБ)", "ЛБ", 8.15 * 0.010, z_db, 0.0, False)
-    add_el("Настил 2-го дна s10 (скул. зона, ЛБ)", "ЛБ", 2.50 * 0.010, z_db, 0.0, True)
+    add_el("Настил 2-го дна s10 (скул. зона, ЛБ, цел.)", "ЛБ", (2.50 - z_def) * 0.010, z_db, 0.0, False)
+    add_el("Настил 2-го дна s10 (крайний пояс, ЛБ, деформ.)", "ЛБ", z_def * 0.010, z_db, 0.0, True)
     add_el("Настил 2-го дна s10 (ПрБ)", "ПрБ", 10.65 * 0.010, z_db, 0.0, False)
-    # Inner bottom longitudinals p20a (8 per side; 3 outer damaged on port)
-    add_el("Набор 2-го дна p20a (5 шт., ЛБ)", "ЛБ", 5 * 0.0025, z_db - 0.10, 0.0, False)
-    add_el("Набор 2-го дна p20a (3 шт., ЛБ)", "ЛБ", 3 * 0.0025, z_db - 0.10, 0.0, True)
+    add_el("Набор 2-го дна p20a (7 шт., ЛБ)", "ЛБ", 7 * 0.0025, z_db - 0.10, 0.0, False)
+    add_el("Набор 2-го дна p20a (1 шт., ЛБ, деформ.)", "ЛБ", 1 * 0.0025, z_db - 0.10, 0.0, True)
     add_el("Набор 2-го дна p20a (8 шт., ПрБ)", "ПрБ", 8 * 0.0025, z_db - 0.10, 0.0, False)
 
-    # Center girder s20 + inner girders s15 (3 per side intact, 1 outer girder s11 damaged on port)
+    # Center girder s20 + inner girders s15 (3 per side intact, крайний стрингер s11 у скулы ЛБ деформирован)
     add_el("Вертикальный киль s20 (центр)", "Ц", z_db * 0.020, z_db / 2.0, 0.020 * (z_db ** 3) / 12.0, False)
     add_el("Стрингеры 2-го дна s15 (3 шт., ЛБ)", "ЛБ", 3 * z_db * 0.015, z_db / 2.0, 3 * 0.015 * (z_db ** 3) / 12.0, False)
-    add_el("Крайний стрингер 2-го дна s11 (ЛБ)", "ЛБ", z_db * 0.011, z_db / 2.0, 0.011 * (z_db ** 3) / 12.0, True)
+    add_el("Крайний стрингер 2-го дна s11 (ЛБ, деформ.)", "ЛБ", z_db * 0.011, z_db / 2.0, 0.011 * (z_db ** 3) / 12.0, True)
     add_el("Стрингеры 2-го дна s15+s11 (4 шт., ПрБ)", "ПрБ", (3 * 0.015 + 0.011) * z_db, z_db / 2.0, (3 * 0.015 + 0.011) * (z_db ** 3) / 12.0, False)
 
-    # --- Lower Side & Wing Bulkhead (Zone #3: z = 2.0..5.0 m) ---
+    # --- Lower Side & Wing Bulkhead (z = 2.0..5.0 m): в пробоину попадает только нижний пояс борта до zh2 ---
     h_z3 = z_d2 - z_db  # 3.0 m
-    add_el("Наружный борт нижний s15 (ЛБ, з.3)", "ЛБ", h_z3 * 0.015, z_db + h_z3 / 2.0, 0.015 * (h_z3 ** 3) / 12.0, True)
+    h_sd = zh2 - z_db                       # нижний пояс борта в пробоине
+    h_so = z_d2 - zh2
+    add_el("Наружный борт нижний s15 (ЛБ, в пробоине)", "ЛБ", h_sd * 0.015, z_db + h_sd / 2.0, 0.015 * (h_sd ** 3) / 12.0, True)
+    add_el("Наружный борт нижний s15 (ЛБ, выше пробоины)", "ЛБ", h_so * 0.015, zh2 + h_so / 2.0, 0.015 * (h_so ** 3) / 12.0, False)
     add_el("Наружный борт нижний s15 (ПрБ)", "ПрБ", h_z3 * 0.015, z_db + h_z3 / 2.0, 0.015 * (h_z3 ** 3) / 12.0, False)
-    add_el("Продольные ребра борта T28a (3 шт., ЛБ, з.3)", "ЛБ", 3 * 0.0045, z_db + h_z3 / 2.0, 0.0, True)
+    add_el("Продольное ребро борта T28a (1 шт., ЛБ, в пробоине)", "ЛБ", 1 * 0.0045, z_db + h_sd / 2.0, 0.0, True)
+    add_el("Продольные ребра борта T28a (2 шт., ЛБ)", "ЛБ", 2 * 0.0045, zh2 + h_so / 2.0, 0.0, False)
     add_el("Продольные ребра борта T28a (3 шт., ПрБ)", "ПрБ", 3 * 0.0045, z_db + h_z3 / 2.0, 0.0, False)
-    add_el("Прод. переборка нижняя s15 (ЛБ, з.3)", "ЛБ", h_z3 * 0.015, z_db + h_z3 / 2.0, 0.015 * (h_z3 ** 3) / 12.0, True)
+    h_bo = h_z3 - z_def
+    add_el("Прод. переборка нижняя s15 (ЛБ, нижн. пояс деформ.)", "ЛБ", z_def * 0.015, z_db + z_def / 2.0, 0.015 * (z_def ** 3) / 12.0, True)
+    add_el("Прод. переборка нижняя s15 (ЛБ, цел.)", "ЛБ", h_bo * 0.015, z_db + z_def + h_bo / 2.0, 0.015 * (h_bo ** 3) / 12.0, False)
     add_el("Прод. переборка нижняя s15 (ПрБ)", "ПрБ", h_z3 * 0.015, z_db + h_z3 / 2.0, 0.015 * (h_z3 ** 3) / 12.0, False)
-    add_el("Ребра прод. переборки T26a (3 шт., ЛБ, з.3)", "ЛБ", 3 * 0.0040, z_db + h_z3 / 2.0, 0.0, True)
+    add_el("Ребро прод. переборки T26a (1 шт., ЛБ, деформ.)", "ЛБ", 1 * 0.0040, z_db + z_def / 2.0, 0.0, True)
+    add_el("Ребра прод. переборки T26a (2 шт., ЛБ)", "ЛБ", 2 * 0.0040, z_db + z_def + h_bo / 2.0, 0.0, False)
     add_el("Ребра прод. переборки T26a (3 шт., ПрБ)", "ПрБ", 3 * 0.0040, z_db + h_z3 / 2.0, 0.0, False)
 
     # --- Middle Side & Wing Bulkhead (Zone #2: z = 5.0..8.1 m) - INTACT ---
@@ -346,7 +391,7 @@ def calc_cross_section_and_strength(ship, hydro):
         # Lower deck z=5.0
         add_el(f"Настил нижней палубы s9 ({side})", side, 10.65 * 0.009, z_d2, 0.0, False)
         add_el(f"Набор нижней палубы ф20Т10 + карлингс ({side})", side, 11 * 0.0024 + 0.0078, z_d2 - 0.15, 0.0, False)
-        add_el(f"Бортовая платформа s13 у 5.0 м ({side})", side, 2.30 * 0.013, z_d2, 0.0, side == "ЛБ")
+        add_el(f"Бортовая платформа s13 у 5.0 м ({side})", side, 2.30 * 0.013, z_d2, 0.0, False)
         # Middle deck z=8.1
         add_el(f"Настил средней палубы s9 ({side})", side, 10.65 * 0.009, z_d3, 0.0, False)
         add_el(f"Набор средней палубы ф30В10 + карлингс ({side})", side, 11 * 0.0035 + 0.0107, z_d3 - 0.18, 0.0, False)
@@ -458,15 +503,30 @@ def calc_dock_selection(ship, hydro):
         d["fits_depth"] = d["H_kb"] >= req_depth
         d["side_clearance_m"] = round((d["B_sv"] - ship["B"]) / 2.0, 2)
         d["selected"] = d["num"] == 2
+    # Проверка по длине (прим. 2 к табл. 1 МУ прочности системы док-корабль: свесы допускаются, примерно равные)
+    s_mid = ship["bow_to_0"] + 10 * ship["frame_step"]            # 60.0 м от носового веска
+    L_dock2 = 101.0
+    overhang_bow = round(s_mid - L_dock2 / 2.0, 2)                 # 9.5 м
+    overhang_stern = round(ship["L_nb"] - s_mid - L_dock2 / 2.0, 2)  # 9.5 м
+    keel_in_dock = round(min(ship["s_keel_end"], s_mid + L_dock2 / 2.0) - max(ship["s_keel_start"], s_mid - L_dock2 / 2.0), 2)
+    for d in docks:
+        d["fits_length_full"] = d["L_sp"] >= ship["L_nb"]
     return {
+        "overhang_bow_m": overhang_bow,
+        "overhang_stern_m": overhang_stern,
+        "keel_in_dock_m": keel_in_dock,
         "docks_table": docks,
         "selected_dock_num": 2,
         "req_depth_m": req_depth,
         "reason": (
-            "Док №2 (P=4500 тс, L_сп=101 м, B_св=23.0 м, глубина над кильблоками 6.0 м) "
-            "оптимален: вся прямолинейная килевая линия (100.1 м) размещается на стапель-палубе, "
-            "запас грузоподъемности составляет 2300 тс (51%), запас глубины над кильблоками — 2.8 м, "
-            "а зазор с каждого борта (5.5 м) позволяет установить леса (1.5 м) и завести блок параллельно корпусу."
+            "По п. 2.3.2а МУ док проверяется по ширине, осадке, крену и дифференту. Док №2 (P = 4500 тс, L_сп = 101 м, "
+            "B_св = 23.0 м, глубина над кильблоками 6.0 м) проходит по грузоподъёмности (запас 51%), ширине (зазор 5.5 м "
+            "на борт) и глубине (запас 2.8 м). По длине корабль (120 м) больше стапель-палубы: при установке миделем в "
+            f"мидель дока свесы оконечностей равны ({overhang_bow} м в нос и {overhang_stern} м в корму), что допускается "
+            "прим. 2 к табл. 1 МУ «Расчёт прочности системы док — корабль»; на стапель-палубе размещается "
+            f"{keel_in_dock} м прямолинейной килевой линии из {ship['keel_len']} м, район ремонта (10 шп.) — в средней части дока. "
+            "Если свесы оконечностей на заводе недопустимы, требуется док с длиной стапель-палубы не менее 121 м "
+            "при той же ширине и глубине — из таблицы МУ это док №4 (6000 тс, 132 м, 22.0 м, 6.8 м)."
         ),
     }
 
@@ -615,21 +675,21 @@ def calc_docking_drawing(ship):
         {"id": "К1-ЛБ", "side": "ЛБ", "s_mm": 32500, "fr": 5.00, "y_mm": 2600, "L_mm": 1400, "W_mm": 1000, "a_n": 120, "a_k": 100, "b_n": 180, "b_k": 160, "c_n": 260, "c_k": 240, "note": "Перенесена с 3.88 шп. на переборку 5 шп. (пологое днище)"},
         {"id": "К2-ЛБ", "side": "ЛБ", "s_mm": 43500, "fr": 7.00, "y_mm": 3000, "L_mm": 1600, "W_mm": 1200,
          "a_n": 115, "a_k": 105, "b_n": 140, "b_k": 130, "c_n": 170, "c_k": 160, "note": "Штатная передняя (усилена до 1600х1200)"},
-        {"id": "К2д-ЛБ", "side": "ЛБ", "s_mm": 52300, "fr": 8.60, "y_mm": 3000, "L_mm": 1800, "W_mm": 1400,
-         "a_n": 105, "a_k": 100, "b_n": 135, "b_k": 130, "c_n": 170, "c_k": 165, "note": "Усиленная у нос. границы выреза (до 9 шп.)"},
-        {"id": "К3д-ЛБ", "side": "ЛБ", "s_mm": 67700, "fr": 11.40, "y_mm": 3000, "L_mm": 1800, "W_mm": 1400,
-         "a_n": 110, "a_k": 120, "b_n": 140, "b_k": 150, "c_n": 175, "c_k": 185, "note": "Усиленная у корм. границы выреза (за 11 шп.)"},
+        {"id": "К2д-ЛБ", "side": "ЛБ", "s_mm": 54500, "fr": 9.00, "y_mm": 3000, "L_mm": 1800, "W_mm": 1400,
+         "a_n": 105, "a_k": 100, "b_n": 135, "b_k": 130, "c_n": 170, "c_k": 165, "note": "Усиленная, на переборке 9 шп. (нос. сторона района выреза)"},
+        {"id": "К3д-ЛБ", "side": "ЛБ", "s_mm": 65500, "fr": 11.00, "y_mm": 3000, "L_mm": 1800, "W_mm": 1400,
+         "a_n": 105, "a_k": 110, "b_n": 135, "b_k": 140, "c_n": 170, "c_k": 175, "note": "Усиленная, на переборке 11 шп. (корм. сторона района выреза)"},
         {"id": "К4-ЛБ", "side": "ЛБ", "s_mm": 76500, "fr": 13.00, "y_mm": 2800, "L_mm": 1400, "W_mm": 1000, "a_n": 90, "a_k": 100, "b_n": 105, "b_k": 115, "c_n": 125, "c_k": 135, "note": "Перенесена с 16.32 шп. на переборку 13 шп. (пологое днище)"},
         # Starboard side (ПрБ) — 6 main blocks (including compensating midship block Кср-ПрБ)
         {"id": "К1-ПрБ", "side": "ПрБ", "s_mm": 32500, "fr": 5.00, "y_mm": 2600, "L_mm": 1400, "W_mm": 1000, "a_n": 120, "a_k": 100, "b_n": 180, "b_k": 160, "c_n": 260, "c_k": 240, "note": "Перенесена с 3.88 шп. на переборку 5 шп. (пологое днище)"},
         {"id": "К2-ПрБ", "side": "ПрБ", "s_mm": 43500, "fr": 7.00, "y_mm": 3000, "L_mm": 1600, "W_mm": 1200,
          "a_n": 115, "a_k": 105, "b_n": 140, "b_k": 130, "c_n": 170, "c_k": 160, "note": "Штатная передняя (усилена до 1600х1200)"},
-        {"id": "К2д-ПрБ", "side": "ПрБ", "s_mm": 52300, "fr": 8.60, "y_mm": 3000, "L_mm": 1800, "W_mm": 1400,
-         "a_n": 105, "a_k": 100, "b_n": 135, "b_k": 130, "c_n": 170, "c_k": 165, "note": "Усиленная у 8.6 шп."},
+        {"id": "К2д-ПрБ", "side": "ПрБ", "s_mm": 54500, "fr": 9.00, "y_mm": 3000, "L_mm": 1800, "W_mm": 1400,
+         "a_n": 105, "a_k": 100, "b_n": 135, "b_k": 130, "c_n": 170, "c_k": 165, "note": "Усиленная, на переборке 9 шп."},
         {"id": "Кср-ПрБ", "side": "ПрБ", "s_mm": 60000, "fr": 10.00, "y_mm": 3000, "L_mm": 1800, "W_mm": 1400,
          "a_n": 100, "a_k": 100, "b_n": 130, "b_k": 130, "c_n": 165, "c_k": 165, "note": "Компенсирующая на миделе (напротив выреза)"},
-        {"id": "К3д-ПрБ", "side": "ПрБ", "s_mm": 67700, "fr": 11.40, "y_mm": 3000, "L_mm": 1800, "W_mm": 1400,
-         "a_n": 110, "a_k": 120, "b_n": 140, "b_k": 150, "c_n": 175, "c_k": 185, "note": "Усиленная у 11.4 шп."},
+        {"id": "К3д-ПрБ", "side": "ПрБ", "s_mm": 65500, "fr": 11.00, "y_mm": 3000, "L_mm": 1800, "W_mm": 1400,
+         "a_n": 105, "a_k": 110, "b_n": 135, "b_k": 140, "c_n": 170, "c_k": 175, "note": "Усиленная, на переборке 11 шп."},
         {"id": "К4-ПрБ", "side": "ПрБ", "s_mm": 76500, "fr": 13.00, "y_mm": 2800, "L_mm": 1400, "W_mm": 1000, "a_n": 90, "a_k": 100, "b_n": 105, "b_k": 115, "c_n": 125, "c_k": 135, "note": "Перенесена с 16.32 шп. на переборку 13 шп. (пологое днище)"},
     ]
 
@@ -1290,9 +1350,9 @@ def calc_dock_ballasting(ship, dock_strength, tech):
 
     # Condition 2 (Heel compensation): 2 * Y_ots = B_vn / 2 = 11.5 m
     two_Y_ots = B_vn / 2.0  # 11.5 m
-    # 2a: Asymmetric removal of 19.22 t damaged port-side block at y = -4.90 m during cut-out
+    # 2a: несимметричное удаление повреждённых конструкций ЛБ (масса ~ массе вставки) у скулы, y ~ -5.2 м
     m_blk = tech["m_total_t"]
-    y_blk = -4.90
+    y_blk = -5.20
     M_kr_cutout = m_blk * abs(y_blk)
     Q_kr_cutout = M_kr_cutout / two_Y_ots  # tf (transfer in П.3 & П.4 from ПрБ to ЛБ)
     # 2b: Optional 0.5 m transverse shift of ship to starboard (expanded workspace on port side)
@@ -1353,66 +1413,74 @@ def calc_dock_ballasting(ship, dock_strength, tech):
 # ---------------------------------------------------------------------------
 
 def calc_repair_technology(ship):
-    """Define repair block dimensions, sub-section breakdown, mass, equipment & schedule."""
-    l_blk = 11.0  # m (9-11 шп.)
-    # Scaled to Ship B1 (B=12 m, H=8.5 m):
-    h_blk = 3.80  # m (from bottom/bilge to 1st tween deck at 3.8 m)
-    b_blk = 2.40  # m (wing width 1.45 m + bilge/bottom margin 0.95 m)
+    """Размеры выреза и секции-вставки под пробоину 4 x 2 м, масса, оборудование, график."""
+    l_cut = ship["cut_s"][1] - ship["cut_s"][0]          # 5.0 м по длине (9.55-10.45 шп.)
+    h_cut = ship["cut_z"][1] - ship["cut_z"][0]          # 2.45 м по высоте
+    girth = 2.90                                          # м, обвод наружной обшивки выреза (скула + нижний пояс борта)
+    rho = 7.85
+    # Секция-вставка С-1: наружная обшивка (t ~ 14 мм) + продольный набор (5 балок) + поперечный набор (9 шп. по 0.55 м)
+    m_shell = l_cut * girth * 0.014 * rho
+    m_long = 5 * l_cut * 0.025
+    m_trans = 9 * girth * 0.025
+    m_s1 = m_shell + m_long + m_trans
+    # Внутренние связи, заменяемые индивидуально: пояс настила 2-го дна 1.0 м, нижний пояс прод. переборки 1.0 м,
+    # участок крайнего стрингера ДД (h = 1.35 м), по 1 продольной балке на настиле и переборке
+    m_inner = (l_cut * 1.0 * 0.010 + l_cut * 1.0 * 0.011 + l_cut * 1.35 * 0.010) * rho + 2 * l_cut * 0.020
+    m_total_t = m_s1 + m_inner
 
-    # Approximate steel mass of replacement block (plates + framing, rho_st=7.85 t/m3):
-    # Outer bottom + bilge + lower side (~6.2 m girth * 11 m * 15 mm * 7.85) + inner bottom/wing bhd (~6.0 m * 11 m * 11 mm * 7.85) + longitudinals/floors (~40%):
-    m_shell = 6.2 * l_blk * 0.015 * 7.85
-    m_inner = 6.0 * l_blk * 0.011 * 7.85
-    m_framing = 0.40 * (m_shell + m_inner)
-    m_total_t = m_shell + m_inner + m_framing  # ~19.3 t
-
-    # Split into 3 manageable sections for 10-15 tf dock cranes:
     sections = [
-        {"id": "Секция С-1 (днищево-скуловая)", "mass_t": round(m_total_t * 0.38, 2), "dims": "11.0 x 2.4 x 1.4 м"},
-        {"id": "Секция С-2 (бортовая наружная)", "mass_t": round(m_total_t * 0.34, 2), "dims": "11.0 x 1.45 x 2.45 м"},
-        {"id": "Секция С-3 (второй борт и платформа)", "mass_t": round(m_total_t * 0.28, 2), "dims": "11.0 x 1.45 x 2.45 м"},
+        {"id": "Секция-вставка С-1 (скуловая наружная обшивка с продольным и поперечным набором)",
+         "mass_t": round(m_s1, 2), "dims": f"{l_cut:.1f} x {girth:.1f} м (по обводу)"},
+        {"id": "Внутренние связи (пояс настила 2-го дна, нижний пояс прод. переборки, участок крайнего стрингера) — индивидуально",
+         "mass_t": round(m_inner, 2), "dims": f"{l_cut:.1f} x 1.0 / 1.0 / 1.35 м"},
     ]
 
     sigma_res_dop = 0.20 * ship["sigma_y_ship"]  # 800 kgf/cm2
 
     equipment_list = [
-        {"pos": 1, "name": "Водоотливной центробежный насос НЦВ-40/30 с электродвигателем", "qty": "1 компл.", "mass_kg": 185, "install": "После стыкования блока (на стапеле/на плаву)"},
-        {"pos": 2, "name": "Трубопроводы осушительной, балластной и пожарной систем (Ду65–Ду100)", "qty": "38 м", "mass_kg": 420, "install": "Частично при сборке секций, доварка после стыкования"},
-        {"pos": 3, "name": "Клинкетная задвижка Ду100 с дистанционным приводом", "qty": "2 шт.", "mass_kg": 96, "install": "При сборке секции С-3 в цехе"},
+        {"pos": 1, "name": "Водоотливной центробежный насос НЦВ-40/30 с электродвигателем (в затопленном бортовом отсеке)", "qty": "1 компл.", "mass_kg": 185, "install": "После вварки вставки и испытаний отсека"},
+        {"pos": 2, "name": "Трубопроводы осушительной, балластной и пожарной систем (Ду65–Ду100)", "qty": "38 м", "mass_kg": 420, "install": "Участки у выреза демонтируются; монтаж после сварки"},
+        {"pos": 3, "name": "Клинкетная задвижка Ду100 с дистанционным приводом", "qty": "2 шт.", "mass_kg": 96, "install": "После испытаний отсека"},
         {"pos": 4, "name": "Датчики уровня затопления (ДУЗ) и сигнализации в отсеке", "qty": "3 шт.", "mass_kg": 18, "install": "После завершения сварочных и окрасочных работ"},
-        {"pos": 5, "name": "Магистральные кабельные трассы (силовые и осветительные)", "qty": "45 м", "mass_kg": 110, "install": "После стыкования и контроля герметичности отсека"},
-        {"pos": 6, "name": "Горловина лаза 600х400 мм водонепроницаемая с комингсом", "qty": "2 шт.", "mass_kg": 130, "install": "При изготовлении секции С-3 в цехе"},
+        {"pos": 5, "name": "Магистральные кабельные трассы (силовые и осветительные)", "qty": "45 м", "mass_kg": 110, "install": "После контроля герметичности отсека"},
+        {"pos": 6, "name": "Горловина лаза 600х400 мм в настиле 2-го дна", "qty": "1 шт.", "mass_kg": 65, "install": "При замене пояса настила 2-го дна"},
         {"pos": 7, "name": "Изоляция борта и палубного перекрытия (плиты АТМ-1, ПС-4)", "qty": "52 м2", "mass_kg": 310, "install": "После гидравлических испытаний отсека"},
     ]
 
-    # Schedule in conventional dock-days (start, duration) — parallel fabrication reduces dock stay to 24 days
     schedule = [
-        {"pos": 1, "name": "Подготовка корабля, откачка отсека, заведение пластыря и буксировка на СРЗ", "start": 0, "dur": 3, "place": "На плаву"},
-        {"pos": 2, "name": "Подготовка Дока №2, сборка усиленного ДОУ по модиф. доковому чертежу", "start": 0, "dur": 4, "place": "Док №2"},
-        {"pos": 3, "name": "Постановка корабля В1 в Док №2, всплытие и раскрепление", "start": 4, "dur": 2, "place": "Док №2"},
-        {"pos": 4, "name": "Пробивка световой линии и дефектация, вырезка повреждённых конструкций (9–11 шп. ЛБ)", "start": 6, "dur": 5, "place": "Док №2"},
-        {"pos": 5, "name": "Снятие присоединительных размеров кромок (лазерный тахеометр + шаблоны)", "start": 10, "dur": 2, "place": "Док №2"},
-        {"pos": 6, "name": "Изготовление секций С-1, С-2, С-3 нового блока в корпусном цехе (с припуском 50 мм)", "start": 4, "dur": 10, "place": "Цех (параллельно)"},
-        {"pos": 7, "name": "Насыщение секций трубопроводами, горловинами и задвижками в цехе", "start": 12, "dur": 3, "place": "Цех"},
-        {"pos": 8, "name": "Заводка блока на судовозных тележках в док (через свободный зазор 5.5 м по ЛБ)", "start": 15, "dur": 2, "place": "Док №2"},
-        {"pos": 9, "name": "Причерчивание, обрезка припуска и подгонка стыков (домкраты + забойная полоса)", "start": 17, "dur": 2, "place": "Док №2"},
-        {"pos": 10, "name": "Обратноступенчатая сварка блока с контролем световой линией (sigma_ост <= 0.2 sigma_т)", "start": 19, "dur": 4, "place": "Док №2"},
-        {"pos": 11, "name": "УЗК/РК контроль швов и испытания отсека на непроницаемость (налив/обдув)", "start": 23, "dur": 2, "place": "Док №2"},
-        {"pos": 12, "name": "Монтаж оставшегося оборудования, кабельных трасс, изоляции и окраска корпуса", "start": 24, "dur": 3, "place": "Док №2"},
-        {"pos": 13, "name": "Повторный контроль прогибов, погружение дока и вывод корабля из дока", "start": 27, "dur": 2, "place": "Док №2"},
+        {"pos": 1, "name": "Подготовка корабля: заведение пластыря, откачка воды из отсека, буксировка на СРЗ", "start": 0, "dur": 3, "place": "На плаву"},
+        {"pos": 2, "name": "Подготовка Дока №2, выкладка ДОУ по новому доковому чертежу", "start": 0, "dur": 3, "place": "Док №2"},
+        {"pos": 3, "name": "Постановка корабля В1 в Док №2, осушение, раскрепление", "start": 3, "dur": 1, "place": "Док №2"},
+        {"pos": 4, "name": "Пробивка световой линии, дефектация, уточнение границ выреза (9.55–10.45 шп.)", "start": 4, "dur": 1, "place": "Док №2"},
+        {"pos": 5, "name": "Вырезка повреждённой обшивки и набора, деформированных внутренних связей", "start": 5, "dur": 2, "place": "Док №2"},
+        {"pos": 6, "name": "Снятие присоединительных размеров кромок выреза (шаблоны, тахеометр)", "start": 7, "dur": 1, "place": "Док №2"},
+        {"pos": 7, "name": "Изготовление секции-вставки С-1 в цехе (припуск 30 мм по кромкам)", "start": 4, "dur": 5, "place": "Цех (параллельно)"},
+        {"pos": 8, "name": "Замена пояса настила 2-го дна, нижнего пояса прод. переборки и стрингера (индивидуально)", "start": 7, "dur": 3, "place": "Док №2"},
+        {"pos": 9, "name": "Подача секции-вставки, причерчивание, обрезка припуска, прихватка", "start": 10, "dur": 1, "place": "Док №2"},
+        {"pos": 10, "name": "Сварка вставки обратноступенчато от середины к краям с контролем световой линии", "start": 11, "dur": 2, "place": "Док №2"},
+        {"pos": 11, "name": "УЗК/РК контроль швов, испытание отсека на непроницаемость", "start": 13, "dur": 1, "place": "Док №2"},
+        {"pos": 12, "name": "Монтаж оборудования и трубопроводов, изоляция, окраска", "start": 14, "dur": 2, "place": "Док №2"},
+        {"pos": 13, "name": "Контроль прогибов, погружение дока и вывод корабля", "start": 16, "dur": 1, "place": "Док №2"},
     ]
 
     return {
-        "l_blk_m": l_blk,
-        "h_blk_m": h_blk,
-        "b_blk_m": b_blk,
+        "l_blk_m": round(l_cut, 2),
+        "h_blk_m": round(h_cut, 2),
+        "b_blk_m": girth,
+        "girth_m": girth,
+        "cut_s_m": ship["cut_s"],
+        "cut_z_m": ship["cut_z"],
+        "cut_fr": [round((x - ship["bow_to_0"]) / ship["frame_step"], 2) for x in ship["cut_s"]],
+        "hole_fr": [round((x - ship["bow_to_0"]) / ship["frame_step"], 2) for x in ship["hole_s"]],
         "m_total_t": round(m_total_t, 2),
+        "m_s1_t": round(m_s1, 2),
+        "m_inner_t": round(m_inner, 2),
         "sections": sections,
         "sigma_res_dop_kgcm2": sigma_res_dop,
         "equipment_list": equipment_list,
         "schedule": schedule,
-        "total_duration_days": max(s["start"] + s["dur"] for s in schedule),
-        "dock_stay_days": max(s["start"] + s["dur"] for s in schedule) - 4,
+        "total_duration_days": max(x["start"] + x["dur"] for x in schedule),
+        "dock_stay_days": max(x["start"] + x["dur"] for x in schedule) - 3,
     }
 
 
